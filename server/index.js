@@ -243,6 +243,7 @@ app.get('/api/maintenance/my-bill', (req, res) => {
         paidAt: bill.paid_at,
         method: bill.method,
         receiptNo: bill.receipt_no,
+        receiptStatus: bill.receipt_status || 'PENDING_APPROVAL',
         delayDays: computedDelayDays,
         fineAmount: computedFineAmount
       },
@@ -263,23 +264,26 @@ app.post('/api/maintenance/pay', (req, res) => {
       return res.status(400).json({ error: 'Missing payment details' });
     }
 
-    // Update maintenance bill status to PAID
+    const receiptStatus = 'PENDING_APPROVAL';
+
+    // Update maintenance bill status to PAID with receipt_status = 'PENDING_APPROVAL'
     db.prepare(`
       UPDATE maintenance_bills
-      SET status = 'PAID', paid_at = ?, method = ?, receipt_no = ?
+      SET status = 'PAID', paid_at = ?, method = ?, receipt_no = ?, receipt_status = ?
       WHERE user_id = ? AND month = ?
     `).run(
       txnRecord.date,
       txnRecord.method,
       txnRecord.receiptNo,
+      receiptStatus,
       userId,
       txnRecord.month
     );
 
     // Insert Transaction
     db.prepare(`
-      INSERT INTO payment_transactions (id, user_id, unit, month, amount, date, status, method, receipt_no)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO payment_transactions (id, user_id, unit, month, amount, date, status, method, receipt_no, receipt_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       txnRecord.id,
       userId,
@@ -289,12 +293,16 @@ app.post('/api/maintenance/pay', (req, res) => {
       txnRecord.date,
       'PAID',
       txnRecord.method,
-      txnRecord.receiptNo
+      txnRecord.receiptNo,
+      receiptStatus
     );
 
     res.json({
-      message: 'Payment processed and recorded in SQLite database!',
-      txnRecord
+      message: 'Payment processed and recorded! Receipt pending admin approval.',
+      txnRecord: {
+        ...txnRecord,
+        receipt_status: receiptStatus
+      }
     });
   } catch (err) {
     console.error('Payment Processing Error:', err);
@@ -309,8 +317,12 @@ app.post('/api/maintenance/reset-demo', (req, res) => {
 
     db.prepare(`
       UPDATE maintenance_bills
-      SET status = 'PENDING', paid_at = NULL, method = NULL, receipt_no = NULL
+      SET status = 'PENDING', paid_at = NULL, method = NULL, receipt_no = NULL, receipt_status = 'PENDING_APPROVAL'
       WHERE user_id = ?
+    `).run(userId);
+
+    db.prepare(`
+      DELETE FROM payment_transactions WHERE user_id = ? AND id LIKE 'TXN-%'
     `).run(userId);
 
     res.json({ message: 'Demo payment status reset back to PENDING.' });
@@ -319,7 +331,30 @@ app.post('/api/maintenance/reset-demo', (req, res) => {
   }
 });
 
-// GET /api/admin/units-maintenance (Returns all flats: GIVEN / PAID vs DELAYED vs PENDING)
+// POST /api/admin/approve-receipt (Admin approves resident receipt request)
+app.post('/api/admin/approve-receipt', (req, res) => {
+  try {
+    const { userId, txnId, billId } = req.body;
+
+    if (userId) {
+      db.prepare(`UPDATE maintenance_bills SET receipt_status = 'APPROVED' WHERE user_id = ?`).run(userId);
+      db.prepare(`UPDATE payment_transactions SET receipt_status = 'APPROVED' WHERE user_id = ?`).run(userId);
+    } else if (txnId) {
+      db.prepare(`UPDATE payment_transactions SET receipt_status = 'APPROVED' WHERE id = ?`).run(txnId);
+    } else if (billId) {
+      db.prepare(`UPDATE maintenance_bills SET receipt_status = 'APPROVED' WHERE id = ?`).run(billId);
+    } else {
+      return res.status(400).json({ error: 'Missing userId, txnId, or billId' });
+    }
+
+    res.json({ message: 'Receipt approved successfully! Resident can now view and download the official receipt.' });
+  } catch (err) {
+    console.error('Approve Receipt Error:', err);
+    res.status(500).json({ error: 'Failed to approve receipt' });
+  }
+});
+
+// GET /api/admin/units-maintenance (Returns all flats: GIVEN / PAID vs DELAYED vs PENDING with receipt status)
 app.get('/api/admin/units-maintenance', (req, res) => {
   try {
     const rows = db.prepare(`
@@ -328,6 +363,7 @@ app.get('/api/admin/units-maintenance', (req, res) => {
         u.name as resident_name,
         u.unit,
         u.phone,
+        mb.id as bill_id,
         mb.month,
         mb.due_date,
         mb.total_amount,
@@ -335,8 +371,10 @@ app.get('/api/admin/units-maintenance', (req, res) => {
         mb.paid_at,
         mb.method,
         mb.receipt_no,
+        COALESCE(mb.receipt_status, 'PENDING_APPROVAL') as receipt_status,
         mb.delay_days,
-        mb.fine_amount
+        mb.fine_amount,
+        (SELECT pt.id FROM payment_transactions pt WHERE pt.user_id = u.id ORDER BY pt.date DESC LIMIT 1) as latest_txn_id
       FROM users u
       LEFT JOIN maintenance_bills mb ON u.id = mb.user_id
       ORDER BY u.unit ASC
@@ -346,6 +384,86 @@ app.get('/api/admin/units-maintenance', (req, res) => {
   } catch (err) {
     console.error('Admin Fetch Error:', err);
     res.status(500).json({ error: 'Failed to fetch admin summary' });
+  }
+});
+
+// GET /api/admin/maintenance-export (Download Excel/CSV of all resident payment records)
+app.get('/api/admin/maintenance-export', (req, res) => {
+  try {
+    const rows = db.prepare(`
+      SELECT 
+        u.name as resident_name,
+        u.unit as flat_number,
+        u.phone,
+        mb.month,
+        mb.due_date,
+        mb.total_amount,
+        mb.status,
+        mb.paid_at,
+        mb.method,
+        mb.receipt_no,
+        COALESCE(mb.receipt_status, 'PENDING_APPROVAL') as receipt_status
+      FROM users u
+      LEFT JOIN maintenance_bills mb ON u.id = mb.user_id
+      ORDER BY u.unit ASC
+    `).all();
+
+    // Helper to escape CSV values
+    const esc = (val) => {
+      if (val === null || val === undefined) return '""';
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const headers = [
+      'Resident Name',
+      'Flat Number (Unit)',
+      'Phone',
+      'Billing Month',
+      'Due Date',
+      'Status (Paid/Pending/Delayed)',
+      'Amount Paid (INR)',
+      'Amount Pending (INR)',
+      'Date of Payment Made',
+      'Payment Method',
+      'Receipt Status',
+      'Receipt Number'
+    ];
+
+    const csvRows = rows.map((r) => {
+      const isPaid = r.status === 'PAID';
+      const amountPaid = isPaid ? r.total_amount : 0;
+      const amountPending = isPaid ? 0 : r.total_amount;
+      const receiptStatusLabel = isPaid 
+        ? (r.receipt_status === 'APPROVED' ? 'Approved & Available' : 'Pending Admin Approval')
+        : 'Not Generated';
+
+      return [
+        esc(r.resident_name),
+        esc(r.flat_number),
+        esc(r.phone),
+        esc(r.month),
+        esc(r.due_date),
+        esc(r.status),
+        amountPaid,
+        amountPending,
+        esc(r.paid_at || 'N/A'),
+        esc(r.method || 'N/A'),
+        esc(receiptStatusLabel),
+        esc(r.receipt_no || 'N/A')
+      ].join(',');
+    });
+
+    // Add UTF-8 BOM so Microsoft Excel correctly displays currency and characters
+    const bom = '\uFEFF';
+    const csvContent = bom + [headers.join(','), ...csvRows].join('\r\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="Grand_Horizon_Maintenance_${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.status(200).send(csvContent);
+  } catch (err) {
+    console.error('Export Error:', err);
+    res.status(500).json({ error: 'Failed to generate Excel export' });
   }
 });
 

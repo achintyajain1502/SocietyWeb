@@ -132,7 +132,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, theme }) {
           </h3>
           <p className="text-xs text-slate-500">
             {isRegister
-              ? 'Create your resident profile in Jaipur SQLite database'
+              ? 'Create your resident profile to access maintenance billing desk & gallery'
               : 'Sign in to access your maintenance billing desk & gallery'}
           </p>
         </div>
@@ -157,7 +157,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, theme }) {
                 <input
                   type="text"
                   required
-                  placeholder="Test"
+                  placeholder="Name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-slate-900"
@@ -174,7 +174,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess, theme }) {
                     required
                     maxLength={10}
                     disabled={otpVerified}
-                    placeholder="1234789514"
+                    placeholder="123478XXXX"
                     value={phone}
                     onChange={handlePhoneChange}
                     className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-slate-900 disabled:opacity-50 font-semibold"

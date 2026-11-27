@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Building, ShieldCheck, Dumbbell, Waves, Trees, Car, Zap, 
   Phone, Mail, CheckCircle, HeartHandshake, Leaf,
-  Plus, Trash2, Edit3, X, Shield
+  Plus, Trash2, Edit3, X, Shield, Upload, Camera, Image as ImageIcon
 } from 'lucide-react';
 
 const DEFAULT_COMMITTEE = [
@@ -60,10 +60,34 @@ export default function AboutSection({ theme, user }) {
   const [memberPhone, setMemberPhone] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberImage, setMemberImage] = useState('');
+  const [imageInputMode, setImageInputMode] = useState('FILE'); // 'FILE' or 'URL'
+  const [uploadError, setUploadError] = useState('');
 
   const saveCommitteeData = (newList) => {
     setCommitteeMembers(newList);
     localStorage.setItem('gh_committee', JSON.stringify(newList));
+  };
+
+  const handleLocalImageChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Please select a valid image file (JPEG, PNG, WEBP).');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError('Image size must be less than 5MB.');
+      return;
+    }
+
+    setUploadError('');
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setMemberImage(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleOpenAddModal = () => {
@@ -73,7 +97,9 @@ export default function AboutSection({ theme, user }) {
     setMemberBlock('Block A - 101');
     setMemberPhone('+91 98290 00000');
     setMemberEmail('member@grandhorizonjaipur.com');
-    setMemberImage('https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80');
+    setMemberImage('');
+    setImageInputMode('FILE');
+    setUploadError('');
     setShowMemberModal(true);
   };
 
@@ -84,7 +110,9 @@ export default function AboutSection({ theme, user }) {
     setMemberBlock(member.block);
     setMemberPhone(member.phone);
     setMemberEmail(member.email);
-    setMemberImage(member.image);
+    setMemberImage(member.image || '');
+    setImageInputMode(member.image?.startsWith('data:') ? 'FILE' : 'URL');
+    setUploadError('');
     setShowMemberModal(true);
   };
 
@@ -309,19 +337,25 @@ export default function AboutSection({ theme, user }) {
             {committeeMembers.map((member) => (
               <div
                 key={member.id || member.name}
-                className="group relative bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all text-left flex flex-col justify-between"
+                className="group relative bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 text-left flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative">
+                  <div className="relative aspect-[4/5] w-full overflow-hidden bg-slate-100">
                     <img
-                      src={member.image}
+                      src={member.image || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80'}
                       alt={member.name}
-                      className="w-full h-48 object-cover object-top filter hover:brightness-105 transition-all duration-500"
+                      loading="lazy"
+                      onError={(e) => {
+                        e.target.onerror = null;
+                        e.target.src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80';
+                      }}
+                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-900/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
                     {/* Admin Actions Overlay on Committee Member */}
                     {user && user.role === 'Admin' && (
-                      <div className="absolute top-3 right-3 flex items-center space-x-1.5 bg-slate-900/80 p-1.5 rounded-xl backdrop-blur-md">
+                      <div className="absolute top-3 right-3 flex items-center space-x-1.5 bg-slate-900/85 p-1.5 rounded-xl backdrop-blur-md shadow-md z-10">
                         <button
                           onClick={() => handleOpenEditModal(member)}
                           className="p-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg transition-colors"
@@ -462,16 +496,110 @@ export default function AboutSection({ theme, user }) {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Member Photo URL *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="https://images.unsplash.com/..."
-                  value={memberImage}
-                  onChange={(e) => setMemberImage(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none"
-                />
+              {/* Member Photo Selection: Local Upload OR Image URL */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-slate-700">Member Photo *</label>
+                  <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setImageInputMode('FILE')}
+                      className={`px-2 py-1 rounded-md transition-all flex items-center space-x-1 ${
+                        imageInputMode === 'FILE'
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Upload Local File</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageInputMode('URL')}
+                      className={`px-2 py-1 rounded-md transition-all flex items-center space-x-1 ${
+                        imageInputMode === 'URL'
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ImageIcon className="w-3 h-3" />
+                      <span>Image URL</span>
+                    </button>
+                  </div>
+                </div>
+
+                {uploadError && (
+                  <p className="text-red-600 text-[11px] font-semibold">{uploadError}</p>
+                )}
+
+                {imageInputMode === 'FILE' ? (
+                  <div className="space-y-2">
+                    <input
+                      type="file"
+                      id="member-photo-file"
+                      accept="image/*"
+                      onChange={handleLocalImageChange}
+                      className="hidden"
+                    />
+
+                    {memberImage ? (
+                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                        <div className="flex items-center space-x-3">
+                          <div className="relative aspect-[4/5] w-20 rounded-xl overflow-hidden border border-slate-300 shadow-xs shrink-0 bg-slate-200">
+                            <img
+                              src={memberImage}
+                              alt="Card Preview"
+                              className="w-full h-full object-cover object-top"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <span className="text-[11px] font-bold text-slate-800 block truncate">
+                              {memberName || 'Executive Member'}
+                            </span>
+                            <span className="text-[10px] text-slate-500 block">
+                              Card Aspect Ratio 4:5 (Top Centered)
+                            </span>
+                            <span className="text-[10px] text-emerald-700 font-semibold block mt-0.5">
+                              ✓ Perfectly formatted for card size
+                            </span>
+                            <label
+                              htmlFor="member-photo-file"
+                              className="mt-2 inline-block px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shadow-xs"
+                            >
+                              Change Photo
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <label
+                        htmlFor="member-photo-file"
+                        className="flex flex-col items-center justify-center p-5 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-indigo-500 hover:bg-indigo-50/40 transition-all bg-slate-50 text-center space-y-1.5"
+                      >
+                        <div className="w-9 h-9 rounded-full bg-indigo-50 text-indigo-700 flex items-center justify-center">
+                          <Upload className="w-4 h-4" />
+                        </div>
+                        <span className="text-xs font-bold text-slate-800">
+                          Click to upload photo from your computer
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          PNG, JPG, JPEG, or WEBP (Max 5MB)
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <input
+                      type="text"
+                      required={imageInputMode === 'URL'}
+                      placeholder="https://images.unsplash.com/..."
+                      value={memberImage}
+                      onChange={(e) => setMemberImage(e.target.value)}
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <button

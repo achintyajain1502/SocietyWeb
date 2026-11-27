@@ -175,7 +175,7 @@ export default function GallerySection({ gallery, onAddImage, onDeleteImage, use
               className={`flex items-center space-x-2 px-5 py-3 rounded-xl ${theme.buttonBg} text-white font-bold text-sm shadow-md transition-all`}
             >
               <Upload className="w-5 h-5" />
-              <span>Upload Photos (Batch Multi-Select)</span>
+              <span>Upload Photos</span>
             </button>
           </div>
         </div>

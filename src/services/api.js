@@ -64,6 +64,13 @@ export const fetchAdminUnitsSummaryApi = async () => {
   return await request('/admin/units-maintenance');
 };
 
+export const approveReceiptApi = async (data) => {
+  return await request('/admin/approve-receipt', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+};
+
 // 4. Community Notices APIs
 export const fetchNoticesApi = async () => {
   return await request('/notices');

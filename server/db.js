@@ -38,6 +38,7 @@ function initDb() {
       paid_at TEXT,
       method TEXT,
       receipt_no TEXT,
+      receipt_status TEXT DEFAULT 'PENDING_APPROVAL',
       delay_days INTEGER DEFAULT 0,
       fine_amount INTEGER DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES users(id)
@@ -56,9 +57,23 @@ function initDb() {
       status TEXT NOT NULL,
       method TEXT NOT NULL,
       receipt_no TEXT NOT NULL,
+      receipt_status TEXT DEFAULT 'PENDING_APPROVAL',
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
   `);
+
+  // Ensure columns exist on existing databases
+  try {
+    db.exec(`ALTER TABLE maintenance_bills ADD COLUMN receipt_status TEXT DEFAULT 'PENDING_APPROVAL'`);
+  } catch (e) {}
+  try {
+    db.exec(`ALTER TABLE payment_transactions ADD COLUMN receipt_status TEXT DEFAULT 'PENDING_APPROVAL'`);
+  } catch (e) {}
+
+  try {
+    db.exec(`UPDATE maintenance_bills SET receipt_status = 'APPROVED' WHERE status = 'PAID' AND (receipt_status IS NULL OR receipt_status = '')`);
+    db.exec(`UPDATE payment_transactions SET receipt_status = 'APPROVED' WHERE (receipt_status IS NULL OR receipt_status = '')`);
+  } catch (e) {}
 
   // 4. Community Notices Table
   db.exec(`
